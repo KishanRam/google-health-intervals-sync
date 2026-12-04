@@ -10,16 +10,16 @@ name: Google Health to Intervals sync
 on:
   schedule:
     - cron: "0 17,20,2 * * *"
-workflow_dispatch:
-  inputs:
-    date:
-      description: "Single date YYYY-MM-DD to sync (optional, else today plus last 2 days)"
-      required: false
-      default: ""
-    dry_run:
-      description: "true to print payload without writing to Intervals"
-      required: false
-      default: "false"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Single date YYYY-MM-DD to sync (optional, else today plus last 2 days)"
+        required: false
+        default: ""
+      dry_run:
+        description: "true to print payload without writing to Intervals"
+        required: false
+        default: "false"
 
 permissions:
   contents: read
