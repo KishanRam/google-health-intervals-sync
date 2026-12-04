@@ -57,6 +57,14 @@ Env vars (never commit real values; use GitHub Actions Secrets):
   all present at 13:00 PST); steps and weight are partial until the
   day ends and are overwritten by later runs. Intervals PUT only
   changes fields provided, so partial payloads are safe.
+  Sleep settle window (added Dec 4, 2026): for today only, sleepSecs
+  is skipped if the latest sleep session ended less than
+  SLEEP_SETTLE_HOURS (default 2) before the run, so a first wake
+  followed by going back to sleep is not pushed as the final night.
+  A later run picks it up once settled. Past days are always final.
+  This cannot catch a second sleep that starts after the run; the
+  13:00 PCT run exists for that, it re-syncs today and overwrites
+  the morning partial with the fuller total.
 
 Usage:
   python sync.py [--date YYYY-MM-DD] [--dry-run] [--mock]
@@ -80,6 +88,13 @@ import requests
 GOOGLE_BASE = "https://health.googleapis.com/v4"
 INTERVALS_BASE = "https://intervals.icu/api/v1"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+# Hours after the latest sleep session ends before today's sleepSecs
+# counts as settled. Tunable via env, no code change needed to adjust.
+try:
+    SLEEP_SETTLE_HOURS = float(os.environ.get("SLEEP_SETTLE_HOURS", "2"))
+except ValueError:
+    SLEEP_SETTLE_HOURS = 2.0
 
 # Daily type -> (camelCase key in DataPoint, field holding the value)
 DAILY_SPECS = {
@@ -155,8 +170,10 @@ def get_daily_value(session, data_type, day):
     return _num(obj.get(field))
 
 
-def get_sleep_secs(session, wake_day):
-    """Sum sleep seconds for sessions ending on wake_day. Date to wake date."""
+def get_sleep_info(session, wake_day):
+    """Sum sleep seconds for sessions ending on wake_day. Date to wake date.
+    Returns (total_secs or None, latest_end_datetime or None). The latest
+    end is what the settle window in build_payload_for_day checks."""
     nxt = wake_day + timedelta(days=1)
     filt = (f'sleep.interval.civil_end_time >= "{wake_day.isoformat()}" '
             f'AND sleep.interval.civil_end_time < "{nxt.isoformat()}"')
@@ -165,9 +182,10 @@ def get_sleep_secs(session, wake_day):
                           params={"filter": filt, "pageSize": 25})
     except requests.HTTPError as e:
         log(f"sleep {wake_day} failed: {e}")
-        return None
+        return None, None
     points = data.get("dataPoints") or []
     total = 0.0
+    latest_end = None
     for p in points:
         interval = (p.get("sleep") or {}).get("interval") or {}
         s = interval.get("startTime")
@@ -178,9 +196,11 @@ def get_sleep_secs(session, wake_day):
             sd = datetime.fromisoformat(s.replace("Z", "+00:00"))
             ed = datetime.fromisoformat(e.replace("Z", "+00:00"))
             total += max(0.0, (ed - sd).total_seconds())
+            if latest_end is None or ed > latest_end:
+                latest_end = ed
         except ValueError:
             continue
-    return int(total) if total > 0 else None
+    return (int(total) if total > 0 else None), latest_end
 
 
 def get_steps(session, day):
@@ -264,9 +284,24 @@ def build_payload_for_day(session, day, mock=False):
     vo2 = get_daily_value(session, "daily-vo2-max", day)
     if vo2 is not None:
         payload["vo2max"] = float(vo2)
-    sleep_secs = get_sleep_secs(session, day)
+    sleep_secs, sleep_latest_end = get_sleep_info(session, day)
     if sleep_secs is not None:
-        payload["sleepSecs"] = sleep_secs
+        # Today only: hold sleep if the night may not be over yet. If the
+        # latest session ended within the settle window, skip sleepSecs
+        # this run; a later run re-syncs today and overwrites it.
+        # Past days are final, always include them.
+        now_van = datetime.now(ZoneInfo("America/Vancouver"))
+        if day == now_van.date() and sleep_latest_end is not None:
+            age_h = (now_van - sleep_latest_end.astimezone(
+                ZoneInfo("America/Vancouver"))).total_seconds() / 3600.0
+            if age_h < SLEEP_SETTLE_HOURS:
+                log(f"{day}: sleep ended {age_h:.1f}h ago, within "
+                    f"{SLEEP_SETTLE_HOURS}h settle window, skipping "
+                    f"sleepSecs for now (a later run will pick it up)")
+            else:
+                payload["sleepSecs"] = sleep_secs
+        else:
+            payload["sleepSecs"] = sleep_secs
     steps = get_steps(session, day)
     if steps is not None:
         payload["steps"] = steps
