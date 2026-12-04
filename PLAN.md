@@ -8,7 +8,7 @@
 
 ## 0. TLDR
 
-Build a minimal Python bridge, run it on GitHub Actions twice daily, free. It reads overnight HRV (RMSSD), resting HR, sleep, SpO2, respiration, VO2 max, steps from the Google Health API and PUTs them to Intervals.icu wellness. Publish the Google OAuth app to Production (unverified, 1 user, no CASA) to avoid the 7-day refresh-token expiry. Do not reverse engineer Health Sync. Do not sync workouts. Wahoo stays authoritative.
+Build a minimal Python bridge, run it on GitHub Actions three times daily, free. It reads overnight HRV (RMSSD), resting HR, sleep, SpO2, respiration, VO2 max, steps from the Google Health API and PUTs them to Intervals.icu wellness. Publish the Google OAuth app to Production (unverified, 1 user, no CASA) to avoid the 7-day refresh-token expiry. Do not reverse engineer Health Sync. Do not sync workouts. Wahoo stays authoritative.
 
 ## 1. Problem, verified
 
@@ -37,14 +37,14 @@ Build a minimal Python bridge, run it on GitHub Actions twice daily, free. It re
 Fitbit Air (overnight)
   -> Google Health app (iPhone)
   -> Google Health API v4 (cloud, OAuth2 refresh token)
-  -> sync.py on GitHub Actions (ubuntu-latest, 10:00 + 19:00 PCT)
+  -> sync.py on GitHub Actions (ubuntu-latest, 10:00 + 13:00 + 19:00 PCT)
   -> Intervals.icu API PUT /athlete/0/wellness/{date}
   -> Intervals.icu wellness: hrv, restingHR, sleepSecs, spO2, respiration, vo2max, steps
 Wahoo -> Intervals.icu (unchanged, activities only)
 Intervals Companion -> Intervals.icu (unchanged, Apple Health wellness it already has)
 ```
 
-Schedule: cron `0 17,2 * * *` UTC = 17:00 UTC (10:00 PCT) and 02:00 UTC (19:00 PCT prior day). Vancouver is UTC-7 year-round, no fall back Nov 1, 2026. Changed Nov 14, 2026 from 07:00 to 10:00 PCT at Kishan's request, so the morning run picks up last night's sleep/HRV the same day.
+Schedule: cron `0 17,20,2 * * *` UTC = 17:00 UTC (10:00 PCT), 20:00 UTC (13:00 PCT) and 02:00 UTC (19:00 PCT prior day). Vancouver is UTC-7 year-round, no fall back Nov 1, 2026. Changed Nov 14, 2026 from 07:00 to 10:00 PCT at Kishan's request, so the morning run picks up last night's sleep/HRV the same day. 13:00 run and a 2h sleep settle window added Dec 4, 2026: a morning run can push a partial night when Kishan goes back to sleep after first waking; for today only, sleepSecs is skipped if the latest session ended <2h before the run, and the 13:00 run re-syncs today and overwrites the morning partial.
 Sync window: today plus last 2 days (Vancouver date, not UTC). Today is partial until the day ends; later runs overwrite it. Daily fields are available intraday once sleep ends, verified Nov 14, 2026. A missed run backfills on the next run, up to 14 days if needed by manual dispatch with a date.
 Logging: log dates + field names + success/failure only. Never log token values or full health values in Actions logs beyond the payload already shown in dry-run mode. Keep logs minimal in production.
 
