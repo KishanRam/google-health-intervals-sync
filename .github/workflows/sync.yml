@@ -1,7 +1,7 @@
 name: Google Health to Intervals sync
 
-# Runs 10:00, 13:00 and 19:00 America/Vancouver (PCT, UTC-7 year-round since Nov 2026).
-# 10:00 PCT = 17:00 UTC, 13:00 PCT = 20:00 UTC, 19:00 PCT = 02:00 UTC next day.
+# Runs every 3 hours: 07:00, 10:00, 13:00, 16:00, 19:00 and 22:00 America/Vancouver (PCT, UTC-7 year-round).
+# 07:00 PCT = 14:00 UTC, 10:00 PCT = 17:00 UTC, 13:00 PCT = 20:00 UTC, 16:00 PCT = 23:00 UTC, 19:00 PCT = 02:00 UTC next day, 22:00 PCT = 05:00 UTC next day.
 # Cron is UTC. Three times daily, today plus last 2 days, so a missed run backfills
 # and the morning run picks up last night's sleep/HRV the same day.
 # 13:00 run added Dec 4, 2026: a morning run can push a partial night when
@@ -9,7 +9,7 @@ name: Google Health to Intervals sync
 # today and overwrites it with the fuller total well before the 19:00 run.
 on:
   schedule:
-    - cron: "0 17,20,2 * * *"
+    - cron: "0 14,17,20,23,2,5 * * *"
   workflow_dispatch:
     inputs:
       date:
@@ -20,10 +20,8 @@ on:
         description: "true to print payload without writing to Intervals"
         required: false
         default: "false"
-
 permissions:
   contents: read
-
 jobs:
   sync:
     runs-on: ubuntu-latest
